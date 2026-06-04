@@ -179,10 +179,11 @@ public class SubmitManager : MonoBehaviour
     {
         switch (current)
         {
-            case "SampleScene":   return "SampleScene 1";
-            case "SampleScene 1": return "SampleScene 2";
-            case "SampleScene 2": return "";   // 最后一关，不跳转（可改为结算场景）
-            default:              return "";
+            case "Start":          return "SampleScene";
+            case "SampleScene":    return "SampleScene 1";
+            case "SampleScene 1":  return "SampleScene 2";
+            case "SampleScene 2":  return "Start";   // 最后一关通关后返回主界面
+            default:               return "";
         }
     }
 }

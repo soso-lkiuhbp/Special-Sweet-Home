@@ -29,6 +29,17 @@ public class SubmitManager : MonoBehaviour
     [Tooltip("关卡3：该素材至少需要的数量")]
     public int requiredCount = 3;
 
+    [Header("提示文案（按失败原因分支）")]
+    [TextArea(1, 3)]
+    [Tooltip("进度条未满时显示")]
+    public string msgNotFinish = "未完成,再放几个甜品吧!";
+    [TextArea(1, 3)]
+    [Tooltip("关卡2:出现禁用素材时显示(可使用 {forbidden} 占位符)")]
+    public string msgForbidden = "未完成:不能包含 {forbidden}";
+    [TextArea(1, 3)]
+    [Tooltip("关卡3:数量不足时显示(可使用 {required}/{current}/{name} 占位符)")]
+    public string msgCountShort = "未完成:需要 {required} 个 {name},当前只有 {current} 个";
+
     [Header("引用")]
     [Tooltip("FillProgress 脚本所在 GameObject（Slider 父节点）")]
     public FillProgress fillProgress;
@@ -36,6 +47,8 @@ public class SubmitManager : MonoBehaviour
     public ChefDialog chefDialog;
     [Tooltip("提交成功后显示的面板（可选）")]
     public GameObject successPanel;
+    [Tooltip("最后一关通关后显示的结算面板")]
+    public SettlementPanel settlementPanel;
 
     // 按钮本体
     private Button _btn;
@@ -66,7 +79,7 @@ public class SubmitManager : MonoBehaviour
         // ---- 步骤 1：进度检查 ----
         if (!IsProgressPassed())
         {
-            chefDialog?.Show("未完成");
+            chefDialog?.Show(ChefDialog.DialogKind.NotFinish, msgNotFinish);
             return;
         }
 
@@ -78,7 +91,8 @@ public class SubmitManager : MonoBehaviour
             {
                 if (inPlate.Contains(forbidden))
                 {
-                    chefDialog?.Show($"未完成：不能包含{forbidden}");
+                    string msg = msgForbidden.Replace("{forbidden}", forbidden);
+                    chefDialog?.Show(ChefDialog.DialogKind.WrongItems, msg);
                     return;
                 }
             }
@@ -90,7 +104,11 @@ public class SubmitManager : MonoBehaviour
             int count = CountInPlate(requiredName);
             if (count < requiredCount)
             {
-                chefDialog?.Show($"未完成：需要{requiredCount}个{requiredName}，当前只有{count}个");
+                string msg = msgCountShort
+                    .Replace("{required}", requiredCount.ToString())
+                    .Replace("{current}",  count.ToString())
+                    .Replace("{name}",     requiredName);
+                chefDialog?.Show(ChefDialog.DialogKind.WrongItems, msg);
                 return;
             }
         }
@@ -150,16 +168,25 @@ public class SubmitManager : MonoBehaviour
     {
         Debug.Log("[PartC] 提交成功！");
 
+        string current = SceneManager.GetActiveScene().name;
+
+        // 最后一关（SampleScene 2）通关 → 显示结算面板
+        if (current == "SampleScene 2")
+        {
+            if (settlementPanel != null)
+                settlementPanel.Show();
+            else
+                Debug.LogWarning("settlementPanel 未绑定，无法显示结算面板！");
+            return;
+        }
+
+        // 非最后一关：原有逻辑
         if (successPanel != null)
             successPanel.SetActive(true);
 
-        // 根据当前场景跳转到下一关
-        string current = SceneManager.GetActiveScene().name;
         string next = GetNextSceneName(current);
-
         if (!string.IsNullOrEmpty(next))
         {
-            // 如果有成功面板就延迟1.5秒再跳，让玩家看到
             if (successPanel != null)
                 Invoke(nameof(LoadNextScene), 1.5f);
             else
@@ -182,7 +209,7 @@ public class SubmitManager : MonoBehaviour
             case "Start":          return "SampleScene";
             case "SampleScene":    return "SampleScene 1";
             case "SampleScene 1":  return "SampleScene 2";
-            case "SampleScene 2":  return "Start";   // 最后一关通关后返回主界面
+            case "SampleScene 2":  return "";   // 最后一关通关后显示结算面板，不跳转
             default:               return "";
         }
     }

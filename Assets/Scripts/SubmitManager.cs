@@ -79,6 +79,7 @@ public class SubmitManager : MonoBehaviour
         // ---- 步骤 1：进度检查 ----
         if (!IsProgressPassed())
         {
+            SoundManager.PlaySubmitFailSound();
             chefDialog?.Show(ChefDialog.DialogKind.NotFinish, msgNotFinish);
             return;
         }
@@ -91,6 +92,7 @@ public class SubmitManager : MonoBehaviour
             {
                 if (inPlate.Contains(forbidden))
                 {
+                    SoundManager.PlaySubmitFailSound();
                     string msg = msgForbidden.Replace("{forbidden}", forbidden);
                     chefDialog?.Show(ChefDialog.DialogKind.WrongItems, msg);
                     return;
@@ -104,6 +106,7 @@ public class SubmitManager : MonoBehaviour
             int count = CountInPlate(requiredName);
             if (count < requiredCount)
             {
+                SoundManager.PlaySubmitFailSound();
                 string msg = msgCountShort
                     .Replace("{required}", requiredCount.ToString())
                     .Replace("{current}",  count.ToString())
@@ -113,7 +116,19 @@ public class SubmitManager : MonoBehaviour
             }
         }
 
-        // ---- 全部通过 ----
+        // ---- 全部通过：根据关卡播放不同音效 ----
+        string current = SceneManager.GetActiveScene().name;
+        if (current == "SampleScene 2")
+        {
+            // 关卡3通关 → 播放胜利音效
+            SoundManager.PlayVictorySound();
+        }
+        else
+        {
+            // 关卡1、2通关 → 播放提交成功音效
+            SoundManager.PlaySubmitSuccessSound();
+        }
+
         OnSuccess();
     }
 
@@ -170,9 +185,19 @@ public class SubmitManager : MonoBehaviour
 
         string current = SceneManager.GetActiveScene().name;
 
-        // 最后一关（SampleScene 2）通关 → 显示结算面板
+        // 最后一关（SampleScene 2）通关 → 隐藏识别图和盘上甜品 + 显示结算面板
         if (current == "SampleScene 2")
         {
+            // 1. 隐藏识别图
+            GameObject[] fillAreas = GameObject.FindGameObjectsWithTag("FillArea");
+            foreach (var fa in fillAreas)
+                fa.SetActive(false);
+
+            // 2. 隐藏所有甜品（不依赖 IsInsideFillArea，避免状态不一致导致漏掉）
+            DragDessert[] all = FindObjectsOfType<DragDessert>();
+            foreach (var d in all)
+                d.gameObject.SetActive(false);
+
             if (settlementPanel != null)
                 settlementPanel.Show();
             else

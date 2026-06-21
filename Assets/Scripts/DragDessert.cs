@@ -8,35 +8,60 @@ public class DragDessert : MonoBehaviour
     private Collider2D myCollider;
     private FillProgress progressManager;
 
-    public float contribution = 1f;
+    public float contribution = 1f;          // 仍保留，可能用于其他系统（如关卡）
     private bool isInsideFillArea = false;
 
-    // ---- C 部分新增：素材名称 & 状态暴露 ----
-    [Tooltip("素材名称，需与 SimpleHoverHighlight.dessertName 一致（关卡2/3判定用）")]
+    // 素材名称 & 状态暴露
+    [Tooltip("素材名称，需与 SimpleHoverHighlight.dessertName 一致")]
     public string dessertName = "";
-
-    /// <summary>当前是否在盘子 FillArea 触发区内（供 SubmitManager 查询）</summary>
     public bool IsInsideFillArea => isInsideFillArea;
 
-    /// <summary>记录初始位置，供 ResetGame 复位用</summary>
+    // 初始状态记录（复位用）
     [HideInInspector] public Vector3 initialPosition;
     [HideInInspector] public Quaternion initialRotation;
     [HideInInspector] public Vector3 initialScale;
-    // ---- C 部分新增 END ----
 
-    // 分离参数
-    public int separationIterations = 1;    // 迭代次数
-    public float separationForce = 0.01f;    // 分离力度
+    // 分离参数（保持原有功能）
+    public int separationIterations = 2;
+    public float separationForce = 0.2f;
+
+    // 用于检测旋转/缩放结束的辅助变量
+    private Quaternion lastRotation;
+    private Vector3 lastScale;
+    private float lastChangeTime;
 
     void Start()
     {
         myCollider = GetComponent<Collider2D>();
         progressManager = FindObjectOfType<FillProgress>();
 
-        // 记录初始 Transform（供 ResetGame 复位）
         initialPosition = transform.position;
         initialRotation = transform.rotation;
-        initialScale    = transform.localScale;
+        initialScale = transform.localScale;
+
+        lastRotation = transform.rotation;
+        lastScale = transform.localScale;
+    }
+
+    void Update()
+    {
+        // 检测旋转或缩放是否发生变化（非拖拽期间）
+        if (!isDragging)
+        {
+            bool changed = (transform.rotation != lastRotation) || (transform.localScale != lastScale);
+            if (changed)
+            {
+                lastChangeTime = Time.time;
+                lastRotation = transform.rotation;
+                lastScale = transform.localScale;
+            }
+            // 如果变化已经停止超过0.1秒，则通知面积更新
+            if (changed == false && Time.time - lastChangeTime > 0.1f && lastChangeTime != 0f)
+            {
+                NotifyAreaChanged();
+                lastChangeTime = 0f;
+            }
+        }
     }
 
     void OnMouseDown()
@@ -48,32 +73,39 @@ public class DragDessert : MonoBehaviour
     void OnMouseDrag()
     {
         if (!isDragging) return;
-        // 拖拽时完全自由，不做任何重叠检测
         transform.position = GetMouseWorldPos() + offset;
     }
 
     void OnMouseUp()
     {
         isDragging = false;
-
-        // 只在填充区域内进行分离（避免区域外也自动调整）
         if (isInsideFillArea)
         {
             SeparateFromOthers();
         }
+        // 拖拽结束后更新覆盖面积
+        NotifyAreaChanged();
     }
 
     /// <summary>
-    /// 将该甜品与区域内其他重叠的甜品互相弹开（仅调整位置，不产生速度）
+    /// 通知 FillProgress 重新计算所有甜品的覆盖面积
+    /// </summary>
+    private void NotifyAreaChanged()
+    {
+        if (progressManager != null)
+            progressManager.RecalculateCoverage();
+    }
+
+    /// <summary>
+    /// 区域内甜品分离逻辑（保持不变）
     /// </summary>
     private void SeparateFromOthers()
     {
-        // 获取所有其他甜品（排除自身）
         DragDessert[] allDesserts = FindObjectsOfType<DragDessert>();
         List<DragDessert> others = new List<DragDessert>();
         foreach (var d in allDesserts)
         {
-            if (d != this && d.isInsideFillArea)   // 只与也在区域内的甜品分离
+            if (d != this && d.isInsideFillArea)
                 others.Add(d);
         }
 
@@ -82,7 +114,6 @@ public class DragDessert : MonoBehaviour
             bool anyOverlap = false;
             foreach (var other in others)
             {
-                // 防御：跳过自身、null collider、或与自身相同的 collider
                 if (other == null || other == this) continue;
                 if (other.myCollider == null || other.myCollider == myCollider) continue;
 
@@ -90,12 +121,9 @@ public class DragDessert : MonoBehaviour
                 if (dist.isOverlapped)
                 {
                     anyOverlap = true;
-                    // 计算推开方向（从 other 指向 this）
                     Vector2 pushDir = (transform.position - other.transform.position).normalized;
-                    float overlapDepth = -dist.distance; // 正数表示重叠深度
-                    // 移动当前甜品
+                    float overlapDepth = -dist.distance;
                     transform.Translate(pushDir * overlapDepth * separationForce, Space.World);
-                    // 同时也移动另一个甜品（可选，避免单向移动）
                     other.transform.Translate(-pushDir * overlapDepth * separationForce, Space.World);
                 }
             }
@@ -108,8 +136,9 @@ public class DragDessert : MonoBehaviour
         if (other.CompareTag("FillArea") && !isInsideFillArea)
         {
             isInsideFillArea = true;
-            if (progressManager != null)
-                progressManager.AddProgress(contribution);
+            // 不再调用 progressManager.AddProgress，进度改为面积驱动
+            // 但进入区域后需要刷新一次面积
+            NotifyAreaChanged();
         }
     }
 
@@ -118,8 +147,8 @@ public class DragDessert : MonoBehaviour
         if (other.CompareTag("FillArea") && isInsideFillArea)
         {
             isInsideFillArea = false;
-            if (progressManager != null)
-                progressManager.SubtractProgress(contribution);
+            // 离开区域同样刷新面积
+            NotifyAreaChanged();
         }
     }
 

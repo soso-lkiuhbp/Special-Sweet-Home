@@ -3,8 +3,8 @@ using System.Collections.Generic;
 
 /// <summary>
 /// PauseMenuWorldHider — 当暂停/菜单面板弹出时，
-/// 只隐藏"识别图"和"已拖拽到识别图上的甜品"，
-/// 保留待选区域（isInsideFillArea == false）的甜品可见。
+/// 隐藏"识别图"和"所有甜品"，
+/// 关闭菜单时恢复。
 ///
 /// 解决问题：ScreenSpaceCamera 模式下，世界空间 SpriteRenderer(z=0)
 /// 渲染在 Canvas 平面之前，会穿透 UI 面板的透明区域。
@@ -37,74 +37,38 @@ public class PauseMenuWorldHider : MonoBehaviour
     }
 
     /// <summary>
-    /// 只隐藏两类对象：
+    /// 隐藏两类对象：
     ///   1. Tag 为 "FillArea" 的识别图（世界空间，layer != 5）
-    ///   2. 已拖拽到识别图上的甜品（通过 IsInsideFillArea 或位置判定）
-    /// 待选区域的甜品不隐藏。
+    ///   2. 所有甜品（DragDessert）
     /// </summary>
     void HideRelevantObjects()
     {
         _hiddenObjects.Clear();
 
-        // ---- 先收集所有识别图（世界空间）----
+        // ---- 1. 隐藏所有识别图（世界空间）----
         GameObject[] fillAreas = GameObject.FindGameObjectsWithTag("FillArea");
-        List<GameObject> worldFillAreas = new List<GameObject>();
+        int fillAreaCount = 0;
         foreach (var go in fillAreas)
         {
             if (go.layer == 5) continue;  // 跳过 UI layer
             if (!go.activeInHierarchy) continue;
-            worldFillAreas.Add(go);
+            go.SetActive(false);
+            _hiddenObjects.Add(go);
+            fillAreaCount++;
         }
 
-        // ---- 收集所有甜品，判断哪些在识别图上 ----
+        // ---- 2. 隐藏所有甜品 ----
         DragDessert[] allDesserts = FindObjectsOfType<DragDessert>(true);
-        List<GameObject> dessertsOnPlate = new List<GameObject>();
-
+        int dessertCount = 0;
         foreach (var dd in allDesserts)
         {
             if (!dd.gameObject.activeInHierarchy) continue;
-
-            // 方法1：通过 IsInsideFillArea 判定
-            if (dd.IsInsideFillArea)
-            {
-                dessertsOnPlate.Add(dd.gameObject);
-                continue;
-            }
-
-            // 方法2：通过位置判定（备用：检查甜品是否在任一识别图的 Collider 范围内）
-            Collider2D dessertCollider = dd.GetComponent<Collider2D>();
-            if (dessertCollider == null) continue;
-
-            foreach (var fillArea in worldFillAreas)
-            {
-                Collider2D fillCollider = fillArea.GetComponent<Collider2D>();
-                if (fillCollider == null) continue;
-
-                // 使用 Overlap 检查甜品是否与识别图重叠
-                if (fillCollider.OverlapPoint(dessertCollider.bounds.center) ||
-                    dessertCollider.IsTouching(fillCollider))
-                {
-                    dessertsOnPlate.Add(dd.gameObject);
-                    break;
-                }
-            }
+            dd.gameObject.SetActive(false);
+            _hiddenObjects.Add(dd.gameObject);
+            dessertCount++;
         }
 
-        // ---- 隐藏识别图 ----
-        foreach (var go in worldFillAreas)
-        {
-            go.SetActive(false);
-            _hiddenObjects.Add(go);
-        }
-
-        // ---- 隐藏盘上的甜品 ----
-        foreach (var go in dessertsOnPlate)
-        {
-            go.SetActive(false);
-            _hiddenObjects.Add(go);
-        }
-
-        Debug.Log($"[PauseMenuWorldHider] 隐藏了 {_hiddenObjects.Count} 个对象（识别图: {worldFillAreas.Count}, 盘上甜品: {dessertsOnPlate.Count}）");
+        Debug.Log($"[PauseMenuWorldHider] 隐藏了 {_hiddenObjects.Count} 个对象（识别图: {fillAreaCount}, 甜品: {dessertCount}）");
     }
 
     /// <summary>恢复所有被隐藏的对象</summary>
@@ -116,6 +80,6 @@ public class PauseMenuWorldHider : MonoBehaviour
         }
         _hiddenObjects.Clear();
 
-        Debug.Log("[PauseMenuWorldHider] 已恢复识别图及盘上甜品");
+        Debug.Log("[PauseMenuWorldHider] 已恢复识别图及所有甜品");
     }
 }

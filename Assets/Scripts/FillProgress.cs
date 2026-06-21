@@ -1,83 +1,159 @@
 using UnityEngine;
 using UnityEngine.UI;
-using DG.Tweening;          // 引入DOTween的命名空间[reference:1]
+using DG.Tweening;
+using System.Collections.Generic;
 
 public class FillProgress : MonoBehaviour
 {
     public Slider progressSlider;
 
     [Header("胜利阈值")]
-    public float winThreshold = 0.8f;
+    public float winThreshold = 0.4f;
 
     [Header("DOTween动画设置")]
-    public float tweenDuration = 0.5f;    // 动画持续时间，秒
+    public float tweenDuration = 0.5f;
 
-    // 不需要currentRealProgress和currentDisplayProgress了
-    private float maxProgressNeeded = 0f;
+    [Header("面积采样设置")]
+    public int sampleResolution = 30;
+
+    private Collider2D fillAreaCollider;
+    private float fillAreaTotalArea = 0f;
+    private float currentCoverage = 0f;
 
     void Start()
     {
-        RecalculateMaxProgress();
-    }
+        GameObject fillAreaObj = GameObject.FindGameObjectWithTag("FillArea");
+        if (fillAreaObj != null)
+        {
+            fillAreaCollider = fillAreaObj.GetComponent<Collider2D>();
+            if (fillAreaCollider != null)
+            {
+                fillAreaTotalArea = CalculateColliderArea(fillAreaCollider);
+                Debug.Log($"填充区域总面积: {fillAreaTotalArea}");
+            }
+            else
+                Debug.LogError("FillArea 物体缺少 Collider2D 组件！");
+        }
+        else
+            Debug.LogError("场景中没有 Tag 为 FillArea 的物体！");
 
-    public void RecalculateMaxProgress()
-    {
-        // 计算所有甜品总贡献值
-        DragDessert[] allDesserts = FindObjectsOfType<DragDessert>();
-        float totalContribution = 0f;
-        foreach (var dessert in allDesserts)
-            totalContribution += dessert.contribution;
-
-        maxProgressNeeded = totalContribution * winThreshold;
-
-        // 设置进度条的最大值
         if (progressSlider != null)
         {
-            progressSlider.maxValue = maxProgressNeeded;
+            progressSlider.maxValue = 1f;
+            progressSlider.value = 0f;
+        }
+
+        RecalculateCoverage();
+    }
+
+    public void RecalculateCoverage()
+    {
+        if (fillAreaCollider == null || fillAreaTotalArea <= 0f) return;
+
+        DragDessert[] allDesserts = FindObjectsOfType<DragDessert>();
+        float totalOverlap = 0f;
+
+        foreach (var dessert in allDesserts)
+        {
+            totalOverlap += CalculateOverlapArea(dessert);
+        }
+
+        currentCoverage = totalOverlap / fillAreaTotalArea;
+        currentCoverage = Mathf.Clamp01(currentCoverage);
+
+        if (progressSlider != null)
+        {
+            progressSlider.DOValue(currentCoverage, tweenDuration)
+                         .SetEase(Ease.OutQuad);
+        }
+
+        if (currentCoverage >= winThreshold)
+        {
+            Debug.Log($"胜利！当前覆盖率 {currentCoverage:P2} 达到阈值 {winThreshold:P2}");
         }
     }
 
-    // 核心修改：增加进度
-    public void AddProgress(float amount)
-    {
-        if (progressSlider == null) return;
-
-        // 获取进度条滑块当前值，加上增量后，限制在最大值内
-        float targetValue = Mathf.Min(progressSlider.value + amount, maxProgressNeeded);
-
-        // 使用DOValue方法进行平滑过渡
-        progressSlider.DOValue(targetValue, tweenDuration)
-                     .SetEase(Ease.OutQuad)  // 设置缓动曲线，让动画结束得更柔和[reference:2]
-                     .OnComplete(() => {     // 动画完成后的回调
-                         if (progressSlider.value >= maxProgressNeeded - 0.001f)
-                         {
-                             Debug.Log("填满区域！胜利！");
-                         }
-                     });
-    }
-
-    // 核心修改：减少进度
-    public void SubtractProgress(float amount)
-    {
-        if (progressSlider == null) return;
-
-        // 计算目标值
-        float targetValue = Mathf.Max(progressSlider.value - amount, 0f);
-
-        // 用同样的方式平滑减少
-        progressSlider.DOValue(targetValue, tweenDuration)
-                     .SetEase(Ease.OutQuad);
-    }
-
-    // 如果需要立即更新进度（不带动画），可以保留这个方法。例如重置游戏时。
+    /// <summary>
+    /// 立即设置进度条的值（不带动画），用于重置游戏
+    /// </summary>
     public void SetProgressImmediately(float value)
     {
         if (progressSlider != null)
         {
-            // 直接设置Slider的值，不做动画
-            progressSlider.value = value;
-            // 如果之前有未完成的动画，需要终止它
+            // 杀死当前正在播放的动画，防止动画干扰
             progressSlider.DOKill();
+            progressSlider.value = value;
+            currentCoverage = value;
         }
+    }
+
+    private float CalculateColliderArea(Collider2D coll)
+    {
+        if (coll is PolygonCollider2D poly)
+        {
+            return GetPolygonArea(poly.points);
+        }
+        else if (coll is CompositeCollider2D composite)
+        {
+            float total = 0f;
+            int pathCount = composite.pathCount;
+            for (int i = 0; i < pathCount; i++)
+            {
+                Vector2[] points = new Vector2[composite.GetPathPointCount(i)];
+                composite.GetPath(i, points);
+                total += GetPolygonArea(points);
+            }
+            return total;
+        }
+        else
+        {
+            Debug.LogWarning("FillArea 的 Collider2D 不是 PolygonCollider2D 或 CompositeCollider2D，面积计算不准确！");
+            Bounds bounds = coll.bounds;
+            return bounds.size.x * bounds.size.y;
+        }
+    }
+
+    private float GetPolygonArea(Vector2[] points)
+    {
+        if (points.Length < 3) return 0f;
+        float area = 0f;
+        for (int i = 0; i < points.Length; i++)
+        {
+            Vector2 a = points[i];
+            Vector2 b = points[(i + 1) % points.Length];
+            area += a.x * b.y - b.x * a.y;
+        }
+        return Mathf.Abs(area) * 0.5f;
+    }
+
+    private float CalculateOverlapArea(DragDessert dessert)
+    {
+        Collider2D dessertCollider = dessert.GetComponent<Collider2D>();
+        if (dessertCollider == null) return 0f;
+
+        Bounds bounds = dessertCollider.bounds;
+        float stepX = bounds.size.x / sampleResolution;
+        float stepY = bounds.size.y / sampleResolution;
+
+        int hitCount = 0;
+        int totalPoints = 0;
+
+        for (int i = 0; i <= sampleResolution; i++)
+        {
+            float x = bounds.min.x + i * stepX;
+            for (int j = 0; j <= sampleResolution; j++)
+            {
+                float y = bounds.min.y + j * stepY;
+                Vector2 point = new Vector2(x, y);
+                totalPoints++;
+
+                if (!dessertCollider.OverlapPoint(point)) continue;
+                if (fillAreaCollider.OverlapPoint(point)) hitCount++;
+            }
+        }
+
+        float overlapRatio = (float)hitCount / totalPoints;
+        float dessertArea = bounds.size.x * bounds.size.y;
+        return dessertArea * overlapRatio;
     }
 }
